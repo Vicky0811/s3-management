@@ -1,0 +1,38 @@
+version: '3.9'
+
+services:
+
+  # ── Reverse proxy (only container exposed to host) ──────────────────────────
+  nginx:
+    build: ./nginx
+    ports:
+      - "8080:80"          # visit http://localhost:8080
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - app-net
+    restart: unless-stopped
+
+  # ── Static frontend (Nginx serving HTML/CSS/JS) ─────────────────────────────
+  frontend:
+    build: ./frontend
+    # NO ports — only reachable through the reverse proxy
+    networks:
+      - app-net
+    restart: unless-stopped
+
+  # ── Python Flask backend (S3 operations) ────────────────────────────────────
+  backend:
+    build: ./backend
+    # NO ports — only reachable through the reverse proxy
+    env_file:
+      - .env              # never commit .env to git
+    networks:
+      - app-net
+    restart: unless-stopped
+
+# Shared network — containers reach each other by service name
+networks:
+  app-net:
+    driver: bridge

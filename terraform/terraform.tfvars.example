@@ -1,0 +1,12 @@
+# Copy this file to terraform.tfvars and fill in your values
+# terraform.tfvars is git-ignored — never commit it
+
+aws_region     = "us-east-1"
+
+# Must be globally unique across ALL of AWS
+# Good pattern: yourname-files-2026
+s3_bucket_name = "vicky-s3-2026"
+
+# Get this by running: cat ~/.ssh/id_rsa.pub
+# If you don't have a key yet: ssh-keygen -t rsa -b 4096
+# ssh_public_key = ""

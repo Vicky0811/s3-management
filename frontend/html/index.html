@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>S3 File Manager</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #f8f9fb;
+    --surface:  #ffffff;
+    --border:   #e2e6ea;
+    --primary:  #2563eb;
+    --primary-h:#1d4ed8;
+    --danger:   #dc2626;
+    --danger-h: #b91c1c;
+    --success:  #16a34a;
+    --text:     #111827;
+    --muted:    #6b7280;
+    --radius:   10px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height: 100vh;
+    padding: 32px 16px;
+  }
+
+  .container { max-width: 860px; margin: 0 auto; }
+
+  /* Header */
+  header { margin-bottom: 32px; }
+  header h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.4px; }
+  header p  { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .bucket-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #eff6ff; border: 1px solid #bfdbfe;
+    color: #1d4ed8; font-size: 12px; font-weight: 500;
+    padding: 3px 10px; border-radius: 99px; margin-top: 10px;
+  }
+  .bucket-badge span { opacity: 0.6; }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 36px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    margin-bottom: 24px;
+    position: relative;
+  }
+  .upload-zone.drag-over {
+    border-color: var(--primary);
+    background: #eff6ff;
+  }
+  .upload-zone input[type="file"] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%;
+  }
+  .upload-icon { font-size: 36px; margin-bottom: 10px; }
+  .upload-zone h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .upload-zone p  { font-size: 13px; color: var(--muted); }
+  .upload-btn {
+    display: inline-block; margin-top: 14px;
+    background: var(--primary); color: #fff;
+    border: none; padding: 8px 20px; border-radius: 6px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    pointer-events: none;
+  }
+
+  /* Progress bar */
+  .progress-wrap {
+    display: none; margin-top: 12px;
+    background: #e5e7eb; border-radius: 99px; height: 6px; overflow: hidden;
+  }
+  .progress-wrap.show { display: block; }
+  .progress-bar {
+    height: 100%; background: var(--primary);
+    border-radius: 99px; width: 0%;
+    transition: width 0.3s ease;
+  }
+  .upload-status { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 24px; right: 24px;
+    padding: 10px 18px; border-radius: 8px;
+    font-size: 13px; font-weight: 500;
+    color: #fff; opacity: 0;
+    transition: opacity 0.25s;
+    pointer-events: none; z-index: 999;
+  }
+  #toast.show { opacity: 1; }
+  #toast.success { background: var(--success); }
+  #toast.error   { background: var(--danger); }
+
+  /* File list */
+  .list-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px;
+  }
+  .list-header h2 { font-size: 16px; font-weight: 600; }
+  .refresh-btn {
+    background: none; border: 1px solid var(--border);
+    color: var(--muted); font-size: 12px; padding: 5px 12px;
+    border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 5px;
+    transition: all 0.15s; font-weight: 500;
+  }
+  .refresh-btn:hover { border-color: var(--primary); color: var(--primary); }
+  .refresh-btn.spinning svg { animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Empty state */
+  .empty {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 48px 24px;
+    text-align: center; color: var(--muted); font-size: 14px;
+  }
+  .empty-icon { font-size: 40px; margin-bottom: 10px; }
+
+  /* File table */
+  .file-table {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted);
+    padding: 10px 16px; text-align: left;
+    background: #f9fafb; border-bottom: 1px solid var(--border);
+  }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background 0.12s; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: #f9fafb; }
+  td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
+  .file-name { font-weight: 500; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-size { color: var(--muted); white-space: nowrap; }
+  .file-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+  .btn-download {
+    background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe;
+    padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s; white-space: nowrap;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .btn-download:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+  .btn-delete {
+    background: #fef2f2; color: var(--danger); border: 1px solid #fecaca;
+    padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s; white-space: nowrap;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .btn-delete:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+  /* Confirm dialog */
+  .overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.35); z-index: 100;
+    align-items: center; justify-content: center;
+  }
+  .overlay.show { display: flex; }
+  .dialog {
+    background: var(--surface); border-radius: 12px;
+    padding: 24px 28px; max-width: 360px; width: 90%;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+  }
+  .dialog h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+  .dialog p  { font-size: 13px; color: var(--muted); margin-bottom: 20px; line-height: 1.6; }
+  .dialog-file { font-family: monospace; font-size: 13px; color: var(--text); font-weight: 600; }
+  .dialog-btns { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn-cancel {
+    padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
+    border: 1px solid var(--border); background: none; cursor: pointer;
+  }
+  .btn-confirm-delete {
+    padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
+    background: var(--danger); color: #fff; border: none; cursor: pointer;
+  }
+  .btn-confirm-delete:hover { background: var(--danger-h); }
+
+  @media (max-width: 600px) {
+    td:nth-child(3), th:nth-child(3) { display: none; }
+    .file-name { max-width: 140px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>📦 S3 File Manager</h1>
+    <p>Upload, download and delete files from your S3 bucket</p>
+    <div class="bucket-badge">
+      <span>bucket:</span>
+      <strong id="bucket-name">loading…</strong>
+    </div>
+  </header>
+
+  <!-- Upload zone -->
+  <div class="upload-zone" id="drop-zone">
+    <input type="file" id="file-input" multiple>
+    <div class="upload-icon">☁️</div>
+    <h3>Drag &amp; drop files here</h3>
+    <p>or click anywhere to browse</p>
+    <div class="upload-btn">Choose files</div>
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+    <div class="upload-status" id="upload-status"></div>
+  </div>
+
+  <!-- File list -->
+  <div class="list-header">
+    <h2>Files in bucket <span id="file-count" style="color:var(--muted);font-weight:400;font-size:13px"></span></h2>
+    <button class="refresh-btn" id="refresh-btn" onclick="loadFiles()">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M1 8a7 7 0 1 0 7-7" stroke-linecap="round"/>
+        <polyline points="1,1 1,8 8,8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Refresh
+    </button>
+  </div>
+  <div id="file-list-wrap"></div>
+
+</div>
+
+<!-- Delete confirm overlay -->
+<div class="overlay" id="overlay">
+  <div class="dialog">
+    <h3>Delete file?</h3>
+    <p>This will permanently remove <span class="dialog-file" id="dialog-filename"></span> from S3. This cannot be undone.</p>
+    <div class="dialog-btns">
+      <button class="btn-cancel" onclick="closeDialog()">Cancel</button>
+      <button class="btn-confirm-delete" id="confirm-delete-btn">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  const API = '/api';
+  let pendingDelete = null;
+
+  // ── Toast ──────────────────────────────────────────────────────────────────
+  function toast(msg, type = 'success') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `show ${type}`;
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.className = '', 2800);
+  }
+
+  // ── Format helpers ─────────────────────────────────────────────────────────
+  function formatSize(bytes) {
+    if (bytes === 0) return '0 B';
+    const k = 1024, units = ['B','KB','MB','GB','TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return (bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+  }
+
+  function formatDate(iso) {
+    return new Date(iso).toLocaleString(undefined, {
+      year:'numeric', month:'short', day:'numeric',
+      hour:'2-digit', minute:'2-digit'
+    });
+  }
+
+  // ── Load bucket name from health + env hint ────────────────────────────────
+  async function loadBucketName() {
+    try {
+      const r = await fetch(`${API}/health`);
+      if (r.ok) document.getElementById('bucket-name').textContent =
+        window.__BUCKET__ || 'your-bucket';
+    } catch(_) {}
+  }
+
+  // ── Load files ─────────────────────────────────────────────────────────────
+  async function loadFiles() {
+    const btn = document.getElementById('refresh-btn');
+    btn.classList.add('spinning');
+    try {
+      const r = await fetch(`${API}/files`);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      renderFiles(data.files || []);
+      const c = (data.files || []).length;
+      document.getElementById('file-count').textContent = `(${c} file${c !== 1 ? 's' : ''})`;
+    } catch(e) {
+      document.getElementById('file-list-wrap').innerHTML =
+        `<div class="empty"><div class="empty-icon">⚠️</div><p>${e.message}</p></div>`;
+      toast(e.message, 'error');
+    } finally {
+      btn.classList.remove('spinning');
+    }
+  }
+
+  function renderFiles(files) {
+    const wrap = document.getElementById('file-list-wrap');
+    if (files.length === 0) {
+      wrap.innerHTML = `<div class="empty"><div class="empty-icon">🗂️</div><p>No files yet. Upload something above.</p></div>`;
+      return;
+    }
+    const rows = files.map(f => `
+      <tr>
+        <td><div class="file-name" title="${f.key}">${f.key}</div></td>
+        <td class="file-size">${formatSize(f.size)}</td>
+        <td class="file-date">${formatDate(f.last_modified)}</td>
+        <td>
+          <div class="actions">
+            <button class="btn-download" onclick="downloadFile('${f.key}')">
+              ↓ Download
+            </button>
+            <button class="btn-delete" onclick="confirmDelete('${f.key}')">
+              🗑 Delete
+            </button>
+          </div>
+        </td>
+      </tr>`).join('');
+    wrap.innerHTML = `
+      <div class="file-table">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Size</th><th>Modified</th><th style="text-align:right">Actions</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  // ── Upload ─────────────────────────────────────────────────────────────────
+  async function uploadFiles(files) {
+    if (!files.length) return;
+    const progressWrap = document.getElementById('progress-wrap');
+    const progressBar  = document.getElementById('progress-bar');
+    const statusEl     = document.getElementById('upload-status');
+    progressWrap.classList.add('show');
+    progressBar.style.width = '0%';
+
+    let done = 0;
+    for (const file of files) {
+      statusEl.textContent = `Uploading ${file.name}… (${done + 1}/${files.length})`;
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        const r = await fetch(`${API}/upload`, { method: 'POST', body: fd });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error);
+        done++;
+        progressBar.style.width = `${(done / files.length) * 100}%`;
+        toast(`✓ ${file.name} uploaded`);
+      } catch(e) {
+        toast(`✗ ${file.name}: ${e.message}`, 'error');
+      }
+    }
+    statusEl.textContent = `${done} of ${files.length} uploaded`;
+    setTimeout(() => {
+      progressWrap.classList.remove('show');
+      statusEl.textContent = '';
+      progressBar.style.width = '0%';
+    }, 2000);
+    loadFiles();
+  }
+
+  // ── Download ───────────────────────────────────────────────────────────────
+  function downloadFile(key) {
+    const a = document.createElement('a');
+    a.href = `${API}/download/${encodeURIComponent(key)}`;
+    a.download = key;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  // ── Delete ─────────────────────────────────────────────────────────────────
+  function confirmDelete(key) {
+    pendingDelete = key;
+    document.getElementById('dialog-filename').textContent = key;
+    document.getElementById('overlay').classList.add('show');
+  }
+
+  function closeDialog() {
+    pendingDelete = null;
+    document.getElementById('overlay').classList.remove('show');
+  }
+
+  document.getElementById('confirm-delete-btn').addEventListener('click', async () => {
+    if (!pendingDelete) return;
+    const key = pendingDelete;
+    closeDialog();
+    try {
+      const r = await fetch(`${API}/delete/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      toast(`✓ ${key} deleted`);
+      loadFiles();
+    } catch(e) {
+      toast(e.message, 'error');
+    }
+  });
+
+  // ── Drag & drop ────────────────────────────────────────────────────────────
+  const zone = document.getElementById('drop-zone');
+  zone.addEventListener('dragover',  e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('drag-over');
+    uploadFiles([...e.dataTransfer.files]);
+  });
+
+  document.getElementById('file-input').addEventListener('change', e => {
+    uploadFiles([...e.target.files]);
+    e.target.value = '';
+  });
+
+  // Close overlay on background click
+  document.getElementById('overlay').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeDialog();
+  });
+
+  // ── Init ───────────────────────────────────────────────────────────────────
+  loadBucketName();
+  loadFiles();
+</script>
+</body>
+</html>
